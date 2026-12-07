@@ -1,0 +1,60 @@
+
+name: Build WiiU Transfer RPX
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'WiiUTransfer-0.1.4-RPX-GitHub-Build.zip'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and compile RPX
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract project ZIP
+        run: |
+          test -s WiiUTransfer-0.1.4-RPX-GitHub-Build.zip
+          unzip -q WiiUTransfer-0.1.4-RPX-GitHub-Build.zip
+          test -f WiiUTransfer/source/main.cpp
+          test -f WiiUTransfer/Makefile
+
+      - name: Run host-side transfer tests
+        run: python3 WiiUTransfer/tests/host/run_host_tests.py
+
+      - name: Compile RPX with devkitPro WUT
+        run: |
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}/WiiUTransfer:/project" \
+            --workdir /project \
+            devkitpro/devkitppc:20261102 \
+            bash -lc 'make clean && make'
+
+      - name: Verify RPX output
+        run: test -s WiiUTransfer/WiiUTransfer.rpx
+
+      - name: Package SD-card folder
+        run: |
+          rm -rf output
+          mkdir -p output/wiiu/apps/WiiUTransfer
+          install -m 0644 WiiUTransfer/WiiUTransfer.rpx output/wiiu/apps/WiiUTransfer/WiiUTransfer.rpx
+          install -m 0644 WiiUTransfer/meta.xml output/wiiu/apps/WiiUTransfer/meta.xml
+          install -m 0644 WiiUTransfer/icon.png output/wiiu/apps/WiiUTransfer/icon.png
+          (cd output && zip -qr WiiUTransfer-RPX-Package.zip wiiu)
+          test -s output/WiiUTransfer-RPX-Package.zip
+
+      - name: Upload finished RPX package
+        uses: actions/upload-artifact@v4
+        with:
+          name: WiiUTransfer-RPX
+          path: output/WiiUTransfer-RPX-Package.zip
+          if-no-files-found: error
+          retention-days: 14
